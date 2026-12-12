@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ID Card to A4 PDF</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:460px;margin:0 auto;padding:16px}
+label{display:block;margin:14px 0 4px;font-weight:600}
+input,button{font-size:16px;width:100%;box-sizing:border-box}
+input[type=text]{padding:10px}
+button{padding:14px;margin-top:16px}
+#page{position:relative;aspect-ratio:210/297;border:1px solid #999;margin-top:16px;background:#fff}
+#page img{position:absolute;left:11.43%;width:76.19%;height:34.34%;object-fit:contain;display:none}
+#p0{top:7.4%}#p1{top:54.9%}
+#status{margin-top:8px}
+</style>
+</head>
+<body>
+<h2>ID Card to A4 PDF</h2>
+<label for="f0">Front</label><input type="file" id="f0" accept="image/*">
+<label for="f1">Back</label><input type="file" id="f1" accept="image/*">
+<label for="num">ID number (file name)</label>
+<input type="text" id="num" placeholder="A000000" autocapitalize="characters">
+<div id="status" role="status"></div>
+<button id="save" disabled>Download PDF</button>
+<div id="page"><img id="p0" alt="Front"><img id="p1" alt="Back"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const cards = [null, null];
+const jobs = [0, 0];
+
+async function load(file) {
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  await img.decode();
+  const s = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * s);
+  c.height = Math.round(img.height * s);
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff';
+  x.fillRect(0, 0, c.width, c.height);
+  x.drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(img.src);
+  return c;
+}
+
+async function readNumber(canvas, job) {
+  $('status').textContent = 'Reading ID number…';
+  try {
+    const { data } = await Tesseract.recognize(canvas, 'eng');
+    if (job !== jobs[0]) return;
+    const m = data.text.toUpperCase().match(/\bA ?(\d{6})\b/);
+    if (m) $('num').value = 'A' + m[1];
+    $('status').textContent = m ? 'Found A' + m[1] + '. Please check it.' : 'Number not found. Type it in.';
+  } catch (e) {
+    if (job === jobs[0]) $('status').textContent = 'Could not read the image. Type the number.';
+  }
+}
+
+[0, 1].forEach(i => $('f' + i).addEventListener('change', async e => {
+  const file = e.target.files[0];
+  const job = ++jobs[i];
+  cards[i] = null;
+  $('p' + i).style.display = 'none';
+  $('save').disabled = true;
+  if (i === 0) { $('num').value = ''; $('status').textContent = ''; }
+  if (!file) return;
+  let c;
+  try { c = await load(file); }
+  catch (err) { $('status').textContent = 'Cannot open this image. Use JPG or PNG.'; return; }
+  if (job !== jobs[i]) return;
+  cards[i] = c;
+  $('p' + i).src = c.toDataURL('image/jpeg', 0.92);
+  $('p' + i).style.display = 'block';
+  $('save').disabled = !(cards[0] && cards[1]);
+  if (i === 0) readNumber(c, job);
+}));
+
+$('save').addEventListener('click', () => {
+  const name = $('num').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!name) { $('status').textContent = 'Enter the ID number first.'; return; }
+  const pdf = new jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+  cards.forEach((c, i) => {
+    const s = Math.min(160 / c.width, 102 / c.height);
+    const w = c.width * s, h = c.height * s;
+    pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', (210 - w) / 2, (i ? 163 : 22) + (102 - h) / 2, w, h);
+  });
+  pdf.save(name + '.pdf');
+});
+</script>
+</body>
+</html>

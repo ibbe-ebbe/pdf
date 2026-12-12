@@ -11,8 +11,8 @@ input,button{font-size:16px;width:100%;box-sizing:border-box}
 input[type=text]{padding:10px}
 button{padding:14px;margin-top:16px}
 #page{position:relative;aspect-ratio:210/297;border:1px solid #999;margin-top:16px;background:#fff}
-#page img{position:absolute;left:11.43%;width:76.19%;height:34.34%;object-fit:contain;display:none}
-#p0{top:7.4%}#p1{top:54.9%}
+#page img{position:absolute;left:29.62%;width:40.76%;height:18.18%;object-fit:contain;display:none}
+#p0{top:10.1%}#p1{top:33.67%}
 #status{margin-top:8px}
 </style>
 </head>
@@ -49,16 +49,42 @@ async function load(file) {
   return c;
 }
 
+// Enlarged grey copy of part of the card, which OCR reads better
+function prep(c, part) {
+  const h = c.height * part, s = 2000 / c.width;
+  const o = document.createElement('canvas');
+  o.width = 2000;
+  o.height = Math.round(h * s);
+  const x = o.getContext('2d');
+  x.filter = 'grayscale(1) contrast(1.6)';
+  x.drawImage(c, 0, 0, c.width, h, 0, 0, o.width, o.height);
+  return o;
+}
+
+function findNumber(text) {
+  // Allow letters that OCR often confuses with digits
+  const m = text.toUpperCase().match(/\bA ?([0-9OILSB]{6})\b/);
+  if (!m) return null;
+  const digits = { O: '0', I: '1', L: '1', S: '5', B: '8' };
+  return 'A' + m[1].replace(/[OILSB]/g, ch => digits[ch]);
+}
+
 async function readNumber(canvas, job) {
   $('status').textContent = 'Reading ID number…';
   try {
-    const { data } = await Tesseract.recognize(canvas, 'eng');
-    if (job !== jobs[0]) return;
-    const m = data.text.toUpperCase().match(/\bA ?(\d{6})\b/);
-    if (m) $('num').value = 'A' + m[1];
-    $('status').textContent = m ? 'Found A' + m[1] + '. Please check it.' : 'Number not found. Type it in.';
+    for (const make of [() => canvas, () => prep(canvas, 1), () => prep(canvas, 0.5)]) {
+      const { data } = await Tesseract.recognize(make(), 'eng');
+      if (job !== jobs[0]) return;
+      const found = findNumber(data.text);
+      if (found) {
+        $('num').value = found;
+        $('status').textContent = 'Found ' + found + '. Please check it.';
+        return;
+      }
+    }
+    $('status').textContent = 'Number not found. Type it in.';
   } catch (e) {
-    if (job === jobs[0]) $('status').textContent = 'Could not read the image. Type the number.';
+    if (job === jobs[0]) $('status').textContent = 'Number reader did not load. Check internet, or type the number.';
   }
 }
 
@@ -86,9 +112,9 @@ $('save').addEventListener('click', () => {
   if (!name) { $('status').textContent = 'Enter the ID number first.'; return; }
   const pdf = new jspdf.jsPDF({ unit: 'mm', format: 'a4' });
   cards.forEach((c, i) => {
-    const s = Math.min(160 / c.width, 102 / c.height);
+    const s = Math.min(85.6 / c.width, 54 / c.height);
     const w = c.width * s, h = c.height * s;
-    pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', (210 - w) / 2, (i ? 163 : 22) + (102 - h) / 2, w, h);
+    pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', (210 - w) / 2, (i ? 100 : 30) + (54 - h) / 2, w, h);
   });
   pdf.save(name + '.pdf');
 });

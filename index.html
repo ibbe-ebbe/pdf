@@ -24,6 +24,7 @@ button{padding:14px;margin-top:16px}
 <input type="text" id="num" placeholder="A000000" autocapitalize="characters">
 <div id="status" role="status"></div>
 <button id="save" disabled>Download PDF</button>
+<button id="saveImg" disabled>Download image (JPG)</button>
 <div id="page"><img id="p0" alt="Front"><img id="p1" alt="Back"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
@@ -93,7 +94,7 @@ async function readNumber(canvas, job) {
   const job = ++jobs[i];
   cards[i] = null;
   $('p' + i).style.display = 'none';
-  $('save').disabled = true;
+  $('save').disabled = $('saveImg').disabled = true;
   if (i === 0) { $('num').value = ''; $('status').textContent = ''; }
   if (!file) return;
   let c;
@@ -103,20 +104,51 @@ async function readNumber(canvas, job) {
   cards[i] = c;
   $('p' + i).src = c.toDataURL('image/jpeg', 0.92);
   $('p' + i).style.display = 'block';
-  $('save').disabled = !(cards[0] && cards[1]);
+  $('save').disabled = $('saveImg').disabled = !(cards[0] && cards[1]);
   if (i === 0) readNumber(c, job);
 }));
 
-$('save').addEventListener('click', () => {
+function fileName() {
   const name = $('num').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (!name) { $('status').textContent = 'Enter the ID number first.'; return; }
-  const pdf = new jspdf.jsPDF({ unit: 'mm', format: 'a4' });
-  cards.forEach((c, i) => {
+  if (!name) $('status').textContent = 'Enter the ID number first.';
+  return name;
+}
+
+// Position and size of each side on A4, in mm
+function layout() {
+  return cards.map((c, i) => {
     const s = Math.min(85.6 / c.width, 54 / c.height);
     const w = c.width * s, h = c.height * s;
-    pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', (210 - w) / 2, (i ? 100 : 30) + (54 - h) / 2, w, h);
+    return { c, x: (210 - w) / 2, y: (i ? 100 : 30) + (54 - h) / 2, w, h };
   });
+}
+
+$('save').addEventListener('click', () => {
+  const name = fileName();
+  if (!name) return;
+  const pdf = new jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+  layout().forEach(p => pdf.addImage(p.c.toDataURL('image/jpeg', 0.92), 'JPEG', p.x, p.y, p.w, p.h));
   pdf.save(name + '.pdf');
+});
+
+$('saveImg').addEventListener('click', () => {
+  const name = fileName();
+  if (!name) return;
+  const k = 300 / 25.4; // A4 at 300 dpi
+  const page = document.createElement('canvas');
+  page.width = 2480;
+  page.height = 3508;
+  const x = page.getContext('2d');
+  x.fillStyle = '#fff';
+  x.fillRect(0, 0, page.width, page.height);
+  layout().forEach(p => x.drawImage(p.c, p.x * k, p.y * k, p.w * k, p.h * k));
+  page.toBlob(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name + '.jpg';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }, 'image/jpeg', 0.95);
 });
 </script>
 </body>
